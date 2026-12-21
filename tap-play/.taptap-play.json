@@ -1,0 +1,12 @@
+{
+  "api": "https://play.taptap.com/api/xd/",
+  "game": "u-y3yynhhuwk",
+  "code": "sj5k5u",
+  "url": "https://play.taptap.com/p/sj5k5u-clumsy-shooter",
+  "base": "0327bfe56a9461d2c790",
+  "ignore": [
+    "*.md",
+    "LICENSE",
+    "LICENSE.txt"
+  ]
+}

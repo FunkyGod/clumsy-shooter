@@ -1,0 +1,39 @@
+{
+  "_meta": {
+    "title": "Clumsy Shooter",
+    "desc": "A 60-second basketball arcade: hold and pull down to aim and charge, then shoot free throws, 2-pointers and 3-pointers.",
+    "howto": [
+      "Hold anywhere and pull down to aim and charge; release to shoot",
+      "Drag left or right to adjust direction; pull farther for more power",
+      "Release when the power marker is in the green zone",
+      "Made shots add time; consecutive makes build a combo bonus"
+    ],
+    "hint": "Hold and pull down, release to shoot",
+    "tags": [
+      "Sports",
+      "Casual"
+    ]
+  },
+  "ui": {
+    "title": "Clumsy Shooter",
+    "start": "Start",
+    "again": "Play again",
+    "home": "Home",
+    "score": "Score",
+    "time": "Time",
+    "streak": "Streak",
+    "next": "Next: {spot}",
+    "spotFt": "Free throw · 1 pt",
+    "spotTwo": "2-pointer · 2 pts",
+    "spotThree": "3-pointer · 3 pts",
+    "power": "Power · green zone is best",
+    "perfect": "In the zone · release to shoot",
+    "statusTimeUp": "Time's up",
+    "final": "Final score",
+    "make": "Swish",
+    "rim": "Rim out",
+    "miss": "Missed",
+    "buzzer": "Buzzer-beater! +time",
+    "combo": "Combo ×{n}"
+  }
+}

@@ -11,6 +11,7 @@
 - 在线试玩：https://shooter.funkygod.vip
 - GitHub 仓库：https://github.com/FunkyGod/clumsy-shooter
 - 开源协议：MIT（见 `LICENSE`）
+- 部署方式：Cloudflare Pages 项目 `clumsy-shooter` 已连接 GitHub 仓库；推送到 `main` 自动部署（无需构建命令，输出目录为仓库根目录），自定义域为 `shooter.funkygod.vip`，默认地址 `https://clumsy-shooter.pages.dev`。
 
 ## 玩法
 

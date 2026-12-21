@@ -1,0 +1,176 @@
+{
+  "source": "tools/export_art.js（与游戏运行时同一套 Canvas 矢量角色绘制函数）",
+  "frame": {
+    "w": 280,
+    "h": 400,
+    "anchorX": 140,
+    "anchorY": 190,
+    "scale": 2
+  },
+  "cols": 4,
+  "rows": 3,
+  "frames": [
+    {
+      "id": "ft_ready",
+      "row": 0,
+      "col": 0,
+      "spot": "ft",
+      "spotName": "罚球线",
+      "phase": "ready",
+      "label": "持球准备",
+      "durationMs": 0,
+      "loop": true
+    },
+    {
+      "id": "ft_aim",
+      "row": 0,
+      "col": 1,
+      "spot": "ft",
+      "spotName": "罚球线",
+      "phase": "aim",
+      "label": "拖拽蓄力",
+      "durationMs": 0,
+      "loop": true
+    },
+    {
+      "id": "ft_release",
+      "row": 0,
+      "col": 2,
+      "spot": "ft",
+      "spotName": "罚球线",
+      "phase": "release",
+      "label": "投篮出手",
+      "durationMs": 170,
+      "loop": false
+    },
+    {
+      "id": "ft_follow",
+      "row": 0,
+      "col": 3,
+      "spot": "ft",
+      "spotName": "罚球线",
+      "phase": "follow",
+      "label": "随手定格",
+      "durationMs": 600,
+      "loop": true
+    },
+    {
+      "id": "two_ready",
+      "row": 1,
+      "col": 0,
+      "spot": "two",
+      "spotName": "2 分线内",
+      "phase": "ready",
+      "label": "持球准备",
+      "durationMs": 0,
+      "loop": true
+    },
+    {
+      "id": "two_aim",
+      "row": 1,
+      "col": 1,
+      "spot": "two",
+      "spotName": "2 分线内",
+      "phase": "aim",
+      "label": "拖拽蓄力",
+      "durationMs": 0,
+      "loop": true
+    },
+    {
+      "id": "two_release",
+      "row": 1,
+      "col": 2,
+      "spot": "two",
+      "spotName": "2 分线内",
+      "phase": "release",
+      "label": "投篮出手",
+      "durationMs": 170,
+      "loop": false
+    },
+    {
+      "id": "two_follow",
+      "row": 1,
+      "col": 3,
+      "spot": "two",
+      "spotName": "2 分线内",
+      "phase": "follow",
+      "label": "随手定格",
+      "durationMs": 600,
+      "loop": true
+    },
+    {
+      "id": "three_ready",
+      "row": 2,
+      "col": 0,
+      "spot": "three",
+      "spotName": "三分线外",
+      "phase": "ready",
+      "label": "持球准备",
+      "durationMs": 0,
+      "loop": true
+    },
+    {
+      "id": "three_aim",
+      "row": 2,
+      "col": 1,
+      "spot": "three",
+      "spotName": "三分线外",
+      "phase": "aim",
+      "label": "拖拽蓄力",
+      "durationMs": 0,
+      "loop": true
+    },
+    {
+      "id": "three_release",
+      "row": 2,
+      "col": 2,
+      "spot": "three",
+      "spotName": "三分线外",
+      "phase": "release",
+      "label": "投篮出手",
+      "durationMs": 170,
+      "loop": false
+    },
+    {
+      "id": "three_follow",
+      "row": 2,
+      "col": 3,
+      "spot": "three",
+      "spotName": "三分线外",
+      "phase": "follow",
+      "label": "随手定格",
+      "durationMs": 600,
+      "loop": true
+    },
+    {
+      "id": "reaction_make",
+      "row": 0,
+      "col": 0,
+      "spot": "ft",
+      "reaction": "make",
+      "label": "命中反应（轻跳握拳）",
+      "durationMs": 720,
+      "loop": false
+    },
+    {
+      "id": "reaction_miss",
+      "row": 0,
+      "col": 0,
+      "spot": "ft",
+      "reaction": "miss",
+      "label": "失手反应（垂肩低头）",
+      "durationMs": 600,
+      "loop": false
+    },
+    {
+      "id": "reaction_buzzer",
+      "row": 0,
+      "col": 0,
+      "spot": "three",
+      "reaction": "buzzer",
+      "label": "压哨绝杀（双臂高举）",
+      "durationMs": 1000,
+      "loop": false
+    }
+  ]
+}

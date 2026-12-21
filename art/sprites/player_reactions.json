@@ -1,0 +1,49 @@
+{
+  "source": "tools/export_art.js（与游戏运行时同一套 Canvas 矢量角色绘制函数）",
+  "frame": {
+    "w": 280,
+    "h": 400,
+    "anchorX": 140,
+    "anchorY": 190,
+    "scale": 2
+  },
+  "cols": 3,
+  "rows": 1,
+  "order": [
+    "make",
+    "miss",
+    "buzzer"
+  ],
+  "frames": [
+    {
+      "id": "reaction_make",
+      "row": 0,
+      "col": 0,
+      "spot": "ft",
+      "reaction": "make",
+      "label": "命中反应（轻跳握拳）",
+      "durationMs": 720,
+      "loop": false
+    },
+    {
+      "id": "reaction_miss",
+      "row": 0,
+      "col": 0,
+      "spot": "ft",
+      "reaction": "miss",
+      "label": "失手反应（垂肩低头）",
+      "durationMs": 600,
+      "loop": false
+    },
+    {
+      "id": "reaction_buzzer",
+      "row": 0,
+      "col": 0,
+      "spot": "three",
+      "reaction": "buzzer",
+      "label": "压哨绝杀（双臂高举）",
+      "durationMs": 1000,
+      "loop": false
+    }
+  ]
+}

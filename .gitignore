@@ -1,0 +1,9 @@
+# 本地发布打包产物（由 index.html/文档/资产重新生成，不纳入版本库）
+/dist/
+# 改前对照大图（保留在本机完整归档中）
+/art/fx/before_v12/
+/art/fx/before_v13/
+# OS / 编辑器
+.DS_Store
+Thumbs.db
+*.tmp

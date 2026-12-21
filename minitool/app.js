@@ -11,11 +11,11 @@ let VH = 844;
 // follow 随手时长(s) / watchArm 随手后举臂保留 / out 肘外张 / spread 出手双手间距
 const SPOTS = [
   { key:'ft',    name:'罚球线',   short:'罚球',   points:1, dist:4.3, bonus:1, color:'#5ad1ff',
-    hold:4,  crouch:4,  jump:4,  twist:0,     lean:0,    follow:0.30, watchArm:0.88, out:20, spread:10 },
+    hold:4,  crouch:4,  jump:4,  twist:0,     lean:0,    follow:0.30, watchArm:0.88, out:20, spread:10, moveA:0.24, moveT:3.8 },
   { key:'two',   name:'2 分线内', short:'2 分球', points:2, dist:5.6, bonus:2, color:'#7ef0a4',
-    hold:18, crouch:12, jump:26, twist:-0.18, lean:0.05, follow:0.40, watchArm:0.62, out:34, spread:16 },
+    hold:18, crouch:12, jump:26, twist:-0.18, lean:0.05, follow:0.40, watchArm:0.62, out:34, spread:16, moveA:0.40, moveT:3.3 },
   { key:'three', name:'三分线外', short:'3 分球', points:3, dist:6.9, bonus:3, color:'#ffcf5c',
-    hold:22, crouch:24, jump:56, twist:-0.10, lean:0.11, follow:0.54, watchArm:0.94, out:26, spread:14 },
+    hold:22, crouch:24, jump:56, twist:-0.10, lean:0.11, follow:0.54, watchArm:0.94, out:26, spread:14, moveA:0.52, moveT:2.9 },
 ];
 
 const G = 9.8;
@@ -31,6 +31,9 @@ const P_MIN = 0.70, P_MAX = 1.25;    // 力度映射范围
 const P_SLOPE = 0.0025;              // 每像素拖拽增加的力度（拉 120px 正好 1.0）
 const PULL_SIDE = 220;               // 横向拉满对应的像素
 const LATERAL_SPAN = 1.30;           // 横向最大初速度（m/s）
+const DRAG_B = 0.24;                 // 线性空气阻力系数（1/s）
+const MAGNUS_K = 0.040;              // 背旋升力系数：升力 = K × 转速 × 前向初速
+const SPIN_BASE = 2.2, SPIN_P = 1.2; // 背旋转速（rev/s）= base + P × 力度
 const GAME_TIME = 60;
 const RARITY_TIME_CAP = 99;
 
@@ -206,6 +209,7 @@ const S = {
   react: null, rimShake: 0, rimShakeT: 0, flash: 0,
   buzzerShot: false, buzzerPlayed: false, timeUpFx: 0, aimInGreen: false,
   stepT: 0, watchT: 0, followDur: 0.34, lastDip: 0,
+  hoopClock: 0, hoopX: 0,
 };
 
 // ============================================================
@@ -231,56 +235,142 @@ function project(x, y, d, D) {
 }
 
 // ============================================================
-// 物理
+// 物理：重力 + 空气阻力 + 背旋马格努斯升力 + 篮筐横向运动
 // ============================================================
-function v0For(D) {
-  return Math.sqrt(0.5 * G * D * D / ((D * TAN - (HOOP_Y - RELEASE_Y)) * COS * COS));
+function spinFor(p) { return SPIN_BASE + SPIN_P * p; }
+
+// 篮筐横向位移（米）：以本次投篮时钟为相位，从中心出发左右正弦摆动
+function hoopXAt(spotIdx, clock) {
+  const sp = SPOTS[spotIdx] || SPOTS[0];
+  return sp.moveA * Math.sin(2 * Math.PI * clock / sp.moveT);
 }
 
-// 给定距离 D、力度 p、横向初速度 vx —— 返回球在高度的下降段经过篮筐高度时的位置
-function ballistic(D, p, vx) {
-  const v0 = v0For(D);
-  const vf = p * v0 * COS;
-  const vv = p * v0 * SIN;
-  const tCross = D / vf;
-  const disc = vv * vv - 2 * G * (HOOP_Y - RELEASE_Y);
-  if (disc <= 0.0001) {
-    return { v0, vf, vv, vx, tH: 0, xH: 0, dH: D, offset: 9, tCross, vyc: vv - G * tCross };
+// 解析积分：线性空气阻尼 + 背旋升力（有效重力 ge = G - lift），返回下降段穿过篮筐高度时的状态
+function flightAt(D, p, vx, v0) {
+  const vf0 = v0 * COS;
+  const vv0 = v0 * SIN;
+  const spin = spinFor(p);
+  const lift = Math.max(0, Math.min(G * 0.35, MAGNUS_K * spin * vf0));
+  const ge = G - lift;
+  const b = DRAG_B;
+  const k = ge / b;
+  const tp = Math.log(1 + vv0 * b / ge) / b;
+  const yAt = t => RELEASE_Y + ((vv0 + k) / b) * (1 - Math.exp(-b * t)) - k * t;
+  const vyAt = t => (vv0 + k) * Math.exp(-b * t) - k;
+  if (yAt(tp) < HOOP_Y) return null;
+  let t = tp + 0.25;
+  for (let i = 0; i < 24; i++) {
+    const f = yAt(t) - HOOP_Y;
+    const dv = vyAt(t);
+    if (Math.abs(dv) < 1e-7) break;
+    t -= f / dv;
+    if (t < tp + 1e-4) t = tp + 1e-4;
   }
-  const sq = Math.sqrt(disc);
-  const tH = (vv + sq) / G;
-  const xH = vx * tH;
-  const dH = D - vf * tH;
-  return { v0, vf, vv, vx, tH, xH, dH, offset: Math.hypot(xH, dH), tCross, vyc: vv - G * tH };
+  const eb = Math.exp(-b * t);
+  const latFactor = (1 - eb) / b;
+  return {
+    D, p, vx0: vx, v0, vf0, vv0, spin, lift, ge, b,
+    tH: t, latFactor,
+    xH: vx * latFactor,
+    dH: D - vf0 * latFactor,
+    vyH: vyAt(t), vfH: vf0 * eb, vxH: vx * eb,
+    apex: yAt(tp),
+  };
+}
+
+// 理想初速：力度=1.0、横向=0 时正好穿过篮筐中心（按点位数值求解并缓存）
+const V0_CACHE = [null, null, null];
+function v0For(D, spotIdx) {
+  const idx = (spotIdx != null && SPOTS[spotIdx]) ? spotIdx : SPOTS.findIndex(sp => sp.dist === D);
+  if (idx >= 0 && V0_CACHE[idx] != null) return V0_CACHE[idx];
+  let lo = 6, hi = 16;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    const r = flightAt(D, 1, 0, mid);
+    if (!r || r.dH > 0) lo = mid; else hi = mid;
+  }
+  const v = (lo + hi) / 2;
+  if (idx >= 0) V0_CACHE[idx] = v;
+  return v;
+}
+
+// 给定距离 D、力度 p、横向初速度 vx：返回穿过篮筐高度时的位置与物理量（不含移动篮筐）
+function ballistic(D, p, vx, spotIdx) {
+  const v0 = v0For(D, spotIdx) * p;
+  const r = flightAt(D, p, vx, v0);
+  if (!r) {
+    const vf0 = v0 * COS, vv0 = v0 * SIN;
+    return {
+      D, p, vx0: vx, v0, vf0, vv0, ge: G, b: DRAG_B, vxH: vx, vfH: vf0, vyH: -2, apex: RELEASE_Y,
+      tH: 0, latFactor: 0, xH: 0, dH: D, offset: 9, tCross: D / Math.max(0.1, vf0),
+    };
+  }
+  r.tCross = r.tH;
+  return r;
+}
+
+// 轨迹上 t 时刻的位置（与飞行物理一致的解析解；用于预览）
+function posOnFlight(b, t) {
+  const eb = Math.exp(-b.b * t);
+  const lf = (1 - eb) / b.b;
+  return {
+    x: b.vx0 * lf,
+    y: RELEASE_Y + ((b.vv0 + b.ge / b.b) / b.b) * (1 - eb) - (b.ge / b.b) * t,
+    d: b.D - b.vf0 * lf,
+  };
 }
 
 function makeShot(spotIdx, p, vx) {
   const spot = SPOTS[spotIdx];
-  const b = ballistic(spot.dist, p, vx);
-  const result = b.offset <= R_SCORE ? 'make' : (b.offset <= R_RIM ? 'rim' : 'air');
+  const D = spot.dist;
+  const b = ballistic(D, p, vx, spotIdx);
+  const clockNow = S.hoopClock;
+  let crossHoopAt = clockNow, crossHx = hoopXAt(spotIdx, clockNow), offset = 9;
+  if (b.tH > 0) {
+    crossHoopAt = clockNow + b.tH;
+    crossHx = hoopXAt(spotIdx, crossHoopAt);
+    offset = Math.hypot(b.xH - crossHx, b.dH);
+  }
+  const result = b.tH > 0 ? (offset <= R_SCORE ? 'make' : (offset <= R_RIM ? 'rim' : 'air')) : 'air';
+  const ffT = b.tH > 0 ? b.tH : Math.max(0.3, b.tCross || 0.9);
+  const latF = (1 - Math.exp(-DRAG_B * ffT)) / DRAG_B;
+  const spinNow = spinFor(p);
   const sh = {
-    spotIndex: spotIdx, spot, D: spot.dist, p, vx,
-    v0: b.v0, vf: b.vf, vv: b.vv, tH: b.tH, tCross: b.tCross,
-    xH: b.xH, dH: b.dH, offset: b.offset, result,
-    rvx: b.vx, rvf: b.vf,
-    spinRate: -(6 + 9 * p), spinAt: 0, mx: 0, md: 0,
+    spotIndex: spotIdx, spot, D, p, vx,
+    v0: b.v0, tH: b.tH, tCross: b.tCross || ffT,
+    xH: b.xH, dH: b.dH, offset, result,
+    crossHx, crossHoopAt,
+    vv0: b.vv0 || 0, ge: b.ge || G, lift: b.lift || 0, apex: b.apex || RELEASE_Y,
+    spin: spinNow, spinRate: -(spinNow * 3.2), spinAt: 0,
+    vxVis: b.vx0 || 0, vfVis: b.vf0 || 0,
+    vxH: b.vxH || 0, vfH: b.vfH || 0, vyH: b.vyH || 0,
+    mx: 0, md: 0,
   };
   if (result === 'make') {
-    // 轻微“磁吸”：让命中球在画面上真正穿过篮筐中心附近
-    sh.rvx = (b.xH * 0.35) / b.tH;
-    sh.rvf = (spot.dist - b.dH * 0.35) / b.tH;
+    // 轻微“磁吸”：让命中球真正穿过移动后的篮筐中心附近
+    const targetX = b.xH * 0.35 + crossHx * 0.65;
+    const targetS = D - b.dH * 0.35;
+    sh.vxVis = targetX / latF;
+    sh.vfVis = targetS / latF;
+    sh.mx = targetX;
+    sh.md = targetS;
   }
   return sh;
 }
 
-// 当前横向速度下，能命中的力度区间（用于力度条绿区）
-function greenRange(D, vx) {
+// 当前横向速度、当前时刻下，能命中的力度区间（预测篮筐在球到达时的位置）
+function greenRange(D, vx, spotIdx, clockNow) {
+  const si = (spotIdx == null) ? S.spotIdx : spotIdx;
+  const c0 = (clockNow == null) ? S.hoopClock : clockNow;
   let lo = null, hi = null;
   for (let p = P_MIN; p <= P_MAX + 1e-9; p += 0.002) {
-    const b = ballistic(D, p, vx);
-    if (b.offset <= R_SCORE) {
-      if (lo === null) lo = p;
-      hi = p;
+    const b = ballistic(D, p, vx, si);
+    if (b.tH > 0) {
+      const hx = hoopXAt(si, c0 + b.tH);
+      if (Math.hypot(b.xH - hx, b.dH) <= R_SCORE) {
+        if (lo === null) lo = p;
+        hi = p;
+      }
     }
   }
   return lo === null ? null : { lo, hi };
@@ -528,9 +618,9 @@ function drawCourt(c) {
   const D = S.curD;
 
   // 篮下暖光池（木地板反光核心）
-  const base = project(0, 0, 0.9, D);
+  const base = project(S.hoopX, 0, 0.9, D);
   c.save();
-  c.translate(VW / 2, base.y);
+  c.translate(base.x, base.y);
   c.scale(1, 0.40);
   const pr = VH * 0.42;
   const lg = c.createRadialGradient(0, 0, 6, 0, 0, pr);
@@ -629,7 +719,7 @@ function drawCourt(c) {
 }
 
 function drawNet(c, D, front) {
-  const hc = project(0, HOOP_Y, 0, D);
+  const hc = project(S.hoopX, HOOP_Y, 0, D);
   const kH = CAM.f / (CAM.back + D);
   const rx = HOOP_R * RIM_VISUAL * kH;
   const ry = rx * 0.30;
@@ -691,7 +781,7 @@ function drawNet(c, D, front) {
 }
 
 function drawRim(c, D) {
-  const hc = project(0, HOOP_Y, 0, D);
+  const hc = project(S.hoopX, HOOP_Y, 0, D);
   const kH = CAM.f / (CAM.back + D);
   const rx = HOOP_R * RIM_VISUAL * kH;
   const ry = rx * 0.30;
@@ -743,7 +833,7 @@ function drawRim(c, D) {
 
 function drawHoop(c, D) {
   const kBoard = CAM.f / (CAM.back + D + 0.32);
-  const cx = VW / 2;
+  const cx = VW / 2 + S.hoopX * kBoard;
   const boardW = 1.86 * kBoard, boardH = 1.08 * kBoard;
   const bx = cx - boardW / 2;
   const by = CAM.horizon + (CAM.eye - 3.97) * kBoard;
@@ -855,7 +945,7 @@ function drawHoop(c, D) {
 
   // 内框小方框
   const sqW = 0.62 * kBoard, sqH = 0.46 * kBoard;
-  const sqX = VW / 2 - sqW / 2;
+  const sqX = cx - sqW / 2;
   const sqY = CAM.horizon + (CAM.eye - 3.52) * kBoard;
   c.strokeStyle = INK;
   c.lineWidth = Math.max(6, 0.07 * kBoard);
@@ -1588,14 +1678,35 @@ function drawBall(c, x, y, r, rot) {
   c.restore();
 }
 
+// 飞行渲染位置：与物理一致的阻尼+升力解析解（命中时使用微调后的 vxVis/vfVis 做轻微磁吸）
+function shotPos(sh, t) {
+  const eb = Math.exp(-DRAG_B * t);
+  const lf = (1 - eb) / DRAG_B;
+  return {
+    x: sh.vxVis * lf,
+    y: RELEASE_Y + ((sh.vv0 + sh.ge / DRAG_B) / DRAG_B) * (1 - eb) - (sh.ge / DRAG_B) * t,
+    d: sh.D - sh.vfVis * lf,
+  };
+}
+
+function bounceHeight(py, vy, t2) {
+  // 重力下落后触地：按恢复系数 0.48 弹起一次（视觉物理）
+  const yRaw = py + vy * t2 - 0.5 * G * t2 * t2;
+  if (yRaw >= 0.08) return yRaw;
+  const disc = vy * vy + 2 * G * py;
+  const tf = (vy + Math.sqrt(Math.max(0, disc))) / G;
+  const t2b = Math.max(0, t2 - tf);
+  const vf = Math.abs(vy - G * tf) * 0.48;
+  return 0.08 + Math.max(0, vf * t2b - 0.5 * G * t2b * t2b);
+}
+
 function ballState(b) {
   const sh = b.shot;
   if (b.sub === 'fly') {
     const t = b.t;
+    const p = shotPos(sh, t);
     return {
-      x: sh.rvx * t,
-      y: RELEASE_Y + sh.vv * t - 0.5 * G * t * t,
-      d: sh.D - sh.rvf * t,
+      x: p.x, y: p.y, d: p.d,
       rot: 0.4 + sh.spinRate * t,
       shadow: true,
     };
@@ -1615,7 +1726,7 @@ function ballState(b) {
   const t2 = b.t2;
   return {
     x: b.px + b.vx * t2,
-    y: b.py + b.vy * t2 - 0.5 * G * t2 * t2,
+    y: bounceHeight(b.py, b.vy, t2),
     d: b.pd + b.vd * t2,
     rot: sh.spinAt + 7 * t2,
     shadow: true,
@@ -1641,8 +1752,8 @@ function drawBallLayer(c) {
     for (let i = 4; i >= 1; i--) {
       const tt = b.t - i * 0.032;
       if (tt <= 0) continue;
-      const x = sh.rvx * tt, y = RELEASE_Y + sh.vv * tt - 0.5 * G * tt * tt, d = sh.D - sh.rvf * tt;
-      const g = project(x, y, d, sh.D);
+      const tp = shotPos(sh, tt);
+      const g = project(tp.x, tp.y, tp.d, sh.D);
       c.save();
       c.globalAlpha = 0.04 + 0.16 * (5 - i) / 4;
       c.fillStyle = sh.spot.color;
@@ -1675,7 +1786,7 @@ function drawAim(c) {
   const a = S.aim;
   if (S.phase !== 'aim' || !a.active || !a.moved) return;
   const D = SPOTS[S.spotIdx].dist;
-  const b = ballistic(D, a.p, a.vx);
+  const b = ballistic(D, a.p, a.vx, S.spotIdx);
   const inGreen = !!(a.green && a.p >= a.green.lo - 0.001 && a.p <= a.green.hi + 0.001);
   S.aimInGreen = inGreen;
 
@@ -1691,10 +1802,8 @@ function drawAim(c) {
     const f = i / N;
     if (f > 0.36) break;
     const t = (f / 0.36) * showT * 0.55;
-    const x = a.vx * t;
-    const y = RELEASE_Y + b.vv * t - 0.5 * G * t * t;
-    const d = D - b.vf * t;
-    const q = project(x, y, d, S.curD);
+    const pr = posOnFlight(b, t);
+    const q = project(pr.x, pr.y, pr.d, S.curD);
     if (!started) { c.moveTo(q.x, q.y); started = true; } else c.lineTo(q.x, q.y);
   }
   c.strokeStyle = inGreen ? 'rgba(126,240,164,0.28)' : 'rgba(255,255,255,0.16)';
@@ -1710,10 +1819,8 @@ function drawAim(c) {
   for (let i = 1; i <= N; i++) {
     const f = i / N;
     const t = f * showT;
-    const x = a.vx * t;
-    const y = RELEASE_Y + b.vv * t - 0.5 * G * t * t;
-    const d = D - b.vf * t;
-    const q = project(x, y, d, S.curD);
+    const pr = posOnFlight(b, t);
+    const q = project(pr.x, pr.y, pr.d, S.curD);
     if (q.y < -30 || q.x < -20 || q.x > VW + 20) continue;
     const alpha = Math.pow(1 - f, 1.15) * (inGreen ? 0.92 : 0.8) + 0.04;
     const rad = 3.6 - 1.9 * f;
@@ -1725,8 +1832,13 @@ function drawAim(c) {
   }
   c.restore();
 
-  // ---- 预测落点：比篮筐小一圈的细环，仅作横向偏差提示 ----
-  if (b.tH > 0 && b.offset < 0.72) {
+  // ---- 预测落点：与“移动后的篮筐位置”比较后的细环 ----
+  let predHoopOff = 9;
+  if (b.tH > 0) {
+    const predHx = hoopXAt(S.spotIdx, S.hoopClock + b.tH);
+    predHoopOff = Math.hypot(b.xH - predHx, b.dH);
+  }
+  if (b.tH > 0 && predHoopOff < 0.72) {
     const qh = project(b.xH, HOOP_Y, b.dH, S.curD);
     const rr2 = 0.235 * qh.k;
     c.save();
@@ -1886,9 +1998,9 @@ function drawAim(c) {
   if (inGreen) {
     drawPill(c, '正是手感区 · 松手投篮', VW / 2, VH * 0.935, 0.98, 'rgba(126,240,164,0.95)');
   } else if (!a.green) {
-    drawPill(c, '方向偏太多 · 往中间拉一点', VW / 2, VH * 0.935, 0.95, 'rgba(255,170,90,0.95)');
+    drawPill(c, '横向调整 · 等篮筐进入射程', VW / 2, VH * 0.935, 0.95, 'rgba(255,170,90,0.95)');
   } else {
-    drawPill(c, '左右微调方向 · 力度条进入绿区', VW / 2, VH * 0.935, 0.92, 'rgba(255,255,255,0.35)');
+    drawPill(c, '对准篮筐落点 · 力度条进绿区', VW / 2, VH * 0.935, 0.92, 'rgba(255,255,255,0.35)');
   }
 }
 
@@ -2002,7 +2114,7 @@ function onTimeUp() {
   S.timeUpFx = 1;
   Sfx.buzzer();
   if (S.phase === 'fly' && S.ball.shot && S.ball.sub === 'fly') S.buzzerShot = true;
-  const hc = project(0, HOOP_Y, 0, S.curD);
+  const hc = project(S.hoopX, HOOP_Y, 0, S.curD);
   const k = CAM.f / (CAM.back + S.curD);
   setFlash(0.18);
   spawnRing(hc, k, { from: 0.4, to: 2.4, life: 0.42, color: 'rgba(255,110,70,0.95)', w: store.lowFx ? 2.4 : 5 });
@@ -2109,7 +2221,7 @@ function drawDangerLines(c) {
 
 function drawFlash(c) {
   if (store.lowFx || S.flash <= 0.01) return;
-  const hc = project(0, HOOP_Y, 0, S.curD);
+  const hc = project(S.hoopX, HOOP_Y, 0, S.curD);
   const a = clamp(S.flash, 0, 1);
   c.save();
   c.globalAlpha = a * 0.85;
@@ -2236,6 +2348,8 @@ function startGame() {
   S.watchT = 0;
   S.followDur = 0.34;
   S.lastDip = 0;
+  S.hoopClock = 0;
+  S.hoopX = 0;
   S.hintT = store.career.s > 0 ? 4.5 : 6.5;
   S.followT = 0;
   S.lastSec = 6;
@@ -2283,6 +2397,8 @@ function goHome() {
   S.watchT = 0;
   S.followDur = 0.34;
   S.lastDip = 0;
+  S.hoopClock = 0;
+  S.hoopX = 0;
   S.hintT = 0;
   hideFxTip();
   el.end.classList.add('hidden');
@@ -2297,6 +2413,9 @@ function goHome() {
 function nextSpot() {
   S.spotIdx = (S.spotIdx + 1) % SPOTS.length;
   S.targetD = SPOTS[S.spotIdx].dist;
+  // 新一球：篮筐运动重新从中心出发，按新点位幅度/周期摆动
+  S.hoopClock = 0;
+  S.hoopX = 0;
   updateSpotChip();
 }
 
@@ -2326,8 +2445,6 @@ function resolveCross(b) {
   sh.spinAt = sh.spinRate * sh.tH;
 
   if (sh.result === 'make') {
-    sh.mx = sh.rvx * sh.tH;
-    sh.md = sh.D - sh.rvf * sh.tH;
     b.sub = 'made';
     b.t2 = 0;
     onMake(sh);
@@ -2335,16 +2452,27 @@ function resolveCross(b) {
     b.sub = 'rimOut';
     b.t2 = 0;
     b.px = sh.xH; b.py = HOOP_Y; b.pd = sh.dH;
-    const side = Math.sign(sh.xH) || (Math.random() < 0.5 ? -1 : 1);
-    b.vx = sh.vx * 0.4 + side * (0.65 + Math.random() * 0.5);
-    b.vy = 1.6 + Math.random() * 0.9;
-    b.vd = 0.30 * sh.vf + Math.random() * 0.4;
+    // 弹性碰撞：沿撞击点相对筐心的水平法线反弹，恢复系数 0.55
+    const dx = sh.xH - sh.crossHx;
+    const dd = sh.dH;
+    const len = Math.hypot(dx, dd) || 1e-4;
+    const nx = dx / len, nf = -dd / len;      // nf 为前向方向分量
+    const vxH = sh.vxH || 0, vfH = sh.vfH || 0;
+    const vn = vxH * nx + vfH * nf;
+    const e = 0.55;
+    const rvx = vxH - (1 + e) * vn * nx;
+    const rvf = vfH - (1 + e) * vn * nf;
+    b.vx = clamp(rvx * 0.9 + (Math.random() - 0.5) * 0.25, -2.6, 2.6);
+    b.vd = clamp(-rvf * 0.85 + 0.35, 0.2, 3.2);   // 向回弹（d 增大）
+    b.vy = Math.max(1.8, Math.abs(sh.vyH || -3) * 0.35 + 1.1 + Math.random() * 0.4);
     onMiss(sh, 'rim');
   } else {
     b.sub = 'airOut';
     b.t2 = 0;
     b.px = sh.xH; b.py = HOOP_Y; b.pd = sh.dH;
-    b.vx = sh.vx; b.vy = sh.vv - G * sh.tH; b.vd = -sh.vf;
+    b.vx = sh.vxH || 0;
+    b.vy = sh.vyH || -3;
+    b.vd = -(sh.vfH || 2);
     onMiss(sh, 'air');
   }
 }
@@ -2358,8 +2486,8 @@ function updateBall(dt) {
     b.t += dt;
     if (sh.tH === 0) {
       // 力度太小，弧线到不了篮筐高度：落地即结束
-      const y = RELEASE_Y + sh.vv * b.t - 0.5 * G * b.t * b.t;
-      if (y <= 0.04 || b.t > 2.2) {
+      const pp = shotPos(sh, b.t);
+      if (pp.y <= 0.04 || b.t > 2.2) {
         onMiss(sh, 'air');
         finishAttempt();
       }
@@ -2400,7 +2528,7 @@ function onMake(sh) {
   S.react = { type: buzzer ? 'buzzer' : 'make', t: 0, dur: buzzer ? 1.0 : 0.72 };
 
   const swish = sh.offset <= 0.155;
-  const hc = project(0, HOOP_Y, 0, sh.D);
+  const hc = project(S.hoopX, HOOP_Y, 0, sh.D);
   const k = CAM.f / (CAM.back + sh.D);
   const parts = [swish ? '空心入网' : '擦框入网'];
   if (buzzer) parts.push('压哨命中续命');
@@ -2444,7 +2572,7 @@ function onMiss(sh, type) {
   S.followT = S.followDur;
   S.watchT = 0;
   S.react = { type: 'miss', t: 0, dur: 0.6 };
-  const hc = project(0, HOOP_Y, 0, sh.D);
+  const hc = project(S.hoopX, HOOP_Y, 0, sh.D);
   const k = CAM.f / (CAM.back + sh.D);
   const reason = missReason(sh);
   if (type === 'rim') {
@@ -2587,7 +2715,7 @@ function computeAim() {
   a.p = clamp(P_MIN + P_SLOPE * len, P_MIN, P_MAX);
   a.vx = clamp(-(dx / PULL_SIDE) * LATERAL_SPAN, -LATERAL_SPAN, LATERAL_SPAN);
   const sp = SPOTS[S.spotIdx];
-  a.green = greenRange(sp.dist, a.vx);
+  a.green = greenRange(sp.dist, a.vx, S.spotIdx, S.hoopClock);
 }
 
 function cancelAim() {
@@ -2759,6 +2887,13 @@ function update(dt) {
 
   if (S.mode !== 'playing') return;
 
+  // 篮筐左右摆动时钟（本球内连续；飞行期间仍在运动）
+  S.hoopClock += dt;
+  S.hoopX = hoopXAt(S.spotIdx, S.hoopClock);
+  if (S.phase === 'aim' && S.aim.active && S.aim.moved) {
+    S.aim.green = greenRange(SPOTS[S.spotIdx].dist, S.aim.vx, S.spotIdx, S.hoopClock);
+  }
+
   // 计时
   const was = S.time;
   S.time = Math.max(0, S.time - dt);
@@ -2857,6 +2992,9 @@ requestAnimationFrame(frame);
 
 // ---- 调试参数（仅用于截图/自测，不影响正常游玩）----
 const Q = new URLSearchParams(location.search);
+if (Q.has('debug')) {
+  window.__bb = { S, store, makeShot, ballistic, missReason, drawPlayer, drawHoop, drawCourt, drawBall, drawRings, drawSparks, drawPops, render, playerPose, SPOTS, CAM, G, RELEASE_Y, HOOP_Y, project, hoopXAt, greenRange, flightAt, v0For, posOnFlight };
+}
 if (Q.has('autostart')) {
   startGame();
 }
